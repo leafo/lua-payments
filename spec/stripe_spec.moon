@@ -464,7 +464,7 @@ describe "stripe", ->
         stripe\get_payment_intent "pi_cool"
 
       api_request {
-        path: "/payment_intents/pi_cool?expand%5b%5d=latest_charge"
+        path: "/payment_intents/pi_cool?expand%5B%5D=latest_charge"
       }, ->
         stripe\get_payment_intent "pi_cool", {
           "expand[]": "latest_charge"
