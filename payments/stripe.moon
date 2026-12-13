@@ -125,6 +125,42 @@ class Stripe extends require "payments.base_client"
 
     json.decode out
 
+  -- revokes the platform's access to a connected account
+  deauthorize: (stripe_user_id) =>
+    out = {}
+
+    parse_url = require("socket.url").parse
+
+    body = encode_query_string {
+      client_id: @client_id
+      stripe_user_id: assert stripe_user_id, "missing stripe_user_id"
+    }
+
+    connect_url = "https://connect.stripe.com/oauth/deauthorize"
+
+    _, status = assert @http!.request {
+      url: connect_url
+      method: "POST"
+      sink: ltn12.sink.table out
+      headers: {
+        "Host": assert parse_url(connect_url).host, "failed to get host"
+        "Authorization": "Basic " .. encode_base64 @client_secret .. ":"
+        "Content-Type": "application/x-www-form-urlencoded"
+        "Content-length": tostring #body
+      }
+
+      source: ltn12.source.string body
+      protocol: @http_provider == "ssl.https" and "sslv23" or nil
+    }
+
+    res = json.decode table.concat out
+
+    -- oauth endpoints return error as a string code, not an object
+    if res.error
+      return nil, res.error_description or res.error, res, status
+
+    res, status
+
   _request: (method, path, params, access_token=@client_secret, more_headers) =>
     out = {}
 

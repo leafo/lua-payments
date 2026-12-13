@@ -377,6 +377,43 @@ describe "stripe", ->
           country: "ARCTIC"
         }
 
+    describe "deauthorize", ->
+      it "deauthorizes connected account", ->
+        api_response = '{"stripe_user_id": "acct_one"}'
+
+        assert.same {
+          {stripe_user_id: "acct_one"}
+          200
+        }, { stripe\deauthorize "acct_one" }
+
+        req = assert http_requests[1]
+
+        assert_shape req, types.shape {
+          method: "POST"
+          url: "https://connect.stripe.com/oauth/deauthorize"
+          sink: types.function
+          source: types.function
+          protocol: types.nil
+          headers: types.shape {
+            "Host": "connect.stripe.com"
+            "Authorization": "Basic Y2xpZW50X3NlY3JldDo="
+            "Content-Type": "application/x-www-form-urlencoded"
+            "Content-length": types.pattern "%d+"
+          }
+        }
+
+        assert_shape req.source!, query_string_shape {
+          client_id: "client_id"
+          stripe_user_id: "acct_one"
+        }
+
+      it "returns oauth error", ->
+        api_response = '{"error": "invalid_client", "error_description": "This application is not connected to stripe account acct_one"}'
+
+        res, err = stripe\deauthorize "acct_one"
+        assert.nil res
+        assert.same "This application is not connected to stripe account acct_one", err
+
     describe "refunds", ->
       api_request {
         method: "POST"

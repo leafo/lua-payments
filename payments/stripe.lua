@@ -10,8 +10,8 @@ encode_base64 = require("lapis.util.encoding").encode_base64
 local Stripe
 do
   local _class_0
-  local resource
   local _parent_0 = require("payments.base_client")
+  local resource
   local _base_0 = {
     api_url = "https://api.stripe.com/v1/",
     for_account_id = function(self, account_id)
@@ -65,6 +65,33 @@ do
         return nil, "got status " .. tostring(status) .. ": " .. tostring(out)
       end
       return json.decode(out)
+    end,
+    deauthorize = function(self, stripe_user_id)
+      local out = { }
+      local parse_url = require("socket.url").parse
+      local body = encode_query_string({
+        client_id = self.client_id,
+        stripe_user_id = assert(stripe_user_id, "missing stripe_user_id")
+      })
+      local connect_url = "https://connect.stripe.com/oauth/deauthorize"
+      local _, status = assert(self:http().request({
+        url = connect_url,
+        method = "POST",
+        sink = ltn12.sink.table(out),
+        headers = {
+          ["Host"] = assert(parse_url(connect_url).host, "failed to get host"),
+          ["Authorization"] = "Basic " .. encode_base64(self.client_secret .. ":"),
+          ["Content-Type"] = "application/x-www-form-urlencoded",
+          ["Content-length"] = tostring(#body)
+        },
+        source = ltn12.source.string(body),
+        protocol = self.http_provider == "ssl.https" and "sslv23" or nil
+      }))
+      local res = json.decode(table.concat(out))
+      if res.error then
+        return nil, res.error_description or res.error, res, status
+      end
+      return res, status
     end,
     _request = function(self, method, path, params, access_token, more_headers)
       if access_token == nil then
