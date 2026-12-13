@@ -12,6 +12,66 @@ describe "stripe", ->
       publishable_key: "publishable_key"
     }
 
+  describe "verify_webhook_signature", ->
+    import Stripe from require "payments.stripe"
+
+    secret = "whsec_test"
+    body = '{"id": "evt_one"}'
+
+    sign = (timestamp, signing_secret=secret) ->
+      import hmac_sha256 from require "lapis.util.encoding"
+      digest = hmac_sha256 signing_secret, "#{timestamp}.#{body}"
+      (digest\gsub ".", (c) -> string.format "%02x", c\byte!)
+
+    it "accepts valid signature", ->
+      t = os.time!
+      assert.same {true}, {
+        Stripe\verify_webhook_signature body, "t=#{t},v1=#{sign t}", secret
+      }
+
+    it "accepts any matching v1 when secrets are rolled", ->
+      t = os.time!
+      header = "t=#{t},v1=#{sign t, "whsec_old"},v1=#{sign t},v0=abc"
+      assert.same {true}, {
+        Stripe\verify_webhook_signature body, header, secret
+      }
+
+    it "rejects missing header", ->
+      assert.same {nil, "missing"}, {
+        Stripe\verify_webhook_signature body, nil, secret
+      }
+
+    it "rejects malformed header", ->
+      assert.same {nil, "malformed"}, {
+        Stripe\verify_webhook_signature body, "t=#{os.time!}", secret
+      }
+
+      assert.same {nil, "malformed"}, {
+        Stripe\verify_webhook_signature body, "v1=#{sign os.time!}", secret
+      }
+
+    it "rejects wrong secret", ->
+      t = os.time!
+      assert.same {nil, "mismatch"}, {
+        Stripe\verify_webhook_signature body, "t=#{t},v1=#{sign t, "whsec_other"}", secret
+      }
+
+    it "rejects modified body", ->
+      t = os.time!
+      assert.same {nil, "mismatch"}, {
+        Stripe\verify_webhook_signature body .. " ", "t=#{t},v1=#{sign t}", secret
+      }
+
+    it "rejects stale timestamp", ->
+      t = os.time! - 1000
+      assert.same {nil, "stale"}, {
+        Stripe\verify_webhook_signature body, "t=#{t},v1=#{sign t}", secret
+      }
+
+      assert.same {true}, {
+        Stripe\verify_webhook_signature body, "t=#{t},v1=#{sign t}", secret, 2000
+      }
+
   describe "with client", ->
     local stripe, http_requests, http_fn
     local api_response

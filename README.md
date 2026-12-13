@@ -150,6 +150,16 @@ client:transfer("acct_123", "USD", 1000, { idempotency_key = "payout-payment-55"
 client:refund_charge("ch_123", { amount = 250 }, { idempotency_key = "refund-99" })
 ```
 
+Verify the `Stripe-Signature` header of a webhook request against the raw
+request body. Returns `true`, or `nil` and one of `"missing"`, `"malformed"`,
+`"mismatch"` or `"stale"`. An optional fourth argument sets how many seconds
+old the signature may be, 300 by default.
+
+```lua
+local ok, err = Stripe:verify_webhook_signature(body,
+  headers["stripe-signature"], "whsec_123")
+```
+
 Link a Stripe Connect account with OAuth. Generate a random `state` for each
 link attempt and store it in the user's session. When Stripe redirects back,
 reject the request unless the `state` parameter matches the stored value.

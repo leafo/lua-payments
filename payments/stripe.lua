@@ -5,8 +5,11 @@ do
   local _obj_0 = require("lapis.util")
   encode_query_string, parse_query_string = _obj_0.encode_query_string, _obj_0.parse_query_string
 end
-local encode_base64
-encode_base64 = require("lapis.util.encoding").encode_base64
+local encode_base64, hmac_sha256
+do
+  local _obj_0 = require("lapis.util.encoding")
+  encode_base64, hmac_sha256 = _obj_0.encode_base64, _obj_0.hmac_sha256
+end
 local request_headers
 request_headers = function(request_opts)
   if request_opts and request_opts.idempotency_key then
@@ -14,6 +17,23 @@ request_headers = function(request_opts)
       ["Idempotency-Key"] = request_opts.idempotency_key
     }
   end
+end
+local to_hex
+to_hex = function(str)
+  return (str:gsub(".", function(c)
+    return string.format("%02x", c:byte())
+  end))
+end
+local constant_time_equals
+constant_time_equals = function(a, b)
+  if not (#a == #b) then
+    return false
+  end
+  local diff = 0
+  for i = 1, #a do
+    diff = diff + (a:byte(i) == b:byte(i) and 0 or 1)
+  end
+  return diff == 0
 end
 local Stripe
 do
@@ -411,6 +431,45 @@ do
   })
   _base_0.__class = _class_0
   local self = _class_0
+  self.verify_webhook_signature = function(self, body, signature_header, secret, tolerance)
+    if tolerance == nil then
+      tolerance = 300
+    end
+    assert(secret, "missing webhook secret")
+    if not (type(signature_header) == "string") then
+      return nil, "missing"
+    end
+    local timestamp
+    local signatures = { }
+    for part in signature_header:gmatch("[^,]+") do
+      local key, value = part:match("^%s*([^=]+)=(.-)%s*$")
+      local _exp_0 = key
+      if "t" == _exp_0 then
+        timestamp = value
+      elseif "v1" == _exp_0 then
+        table.insert(signatures, value)
+      end
+    end
+    if not (timestamp and next(signatures)) then
+      return nil, "malformed"
+    end
+    local expected = to_hex(hmac_sha256(secret, tostring(timestamp) .. "." .. tostring(body)))
+    local matched = false
+    for _index_0 = 1, #signatures do
+      local signature = signatures[_index_0]
+      if constant_time_equals(signature, expected) then
+        matched = true
+      end
+    end
+    if not (matched) then
+      return nil, "mismatch"
+    end
+    timestamp = tonumber(timestamp)
+    if not (timestamp and math.abs(os.time() - timestamp) <= tolerance) then
+      return nil, "stale"
+    end
+    return true
+  end
   resource = function(name, resource_opts)
     if resource_opts == nil then
       resource_opts = { }

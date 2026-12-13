@@ -4,13 +4,65 @@ json = require "cjson.safe"
 
 import encode_query_string, parse_query_string from require "lapis.util"
 
-import encode_base64 from require "lapis.util.encoding"
+import encode_base64, hmac_sha256 from require "lapis.util.encoding"
 
 request_headers = (request_opts) ->
   if request_opts and request_opts.idempotency_key
     { "Idempotency-Key": request_opts.idempotency_key }
 
+to_hex = (str) ->
+  (str\gsub ".", (c) -> string.format "%02x", c\byte!)
+
+constant_time_equals = (a, b) ->
+  return false unless #a == #b
+  diff = 0
+  for i=1,#a
+    diff += a\byte(i) == b\byte(i) and 0 or 1
+
+  diff == 0
+
 class Stripe extends require "payments.base_client"
+  -- Verifies the Stripe-Signature header of a webhook request. body must be
+  -- the raw request body. Returns true, or nil and one of: missing, malformed,
+  -- mismatch, stale
+  @verify_webhook_signature: (body, signature_header, secret, tolerance=300) =>
+    assert secret, "missing webhook secret"
+
+    unless type(signature_header) == "string"
+      return nil, "missing"
+
+    local timestamp
+    signatures = {}
+
+    for part in signature_header\gmatch "[^,]+"
+      key, value = part\match "^%s*([^=]+)=(.-)%s*$"
+      switch key
+        when "t"
+          timestamp = value
+        when "v1"
+          table.insert signatures, value
+
+    unless timestamp and next signatures
+      return nil, "malformed"
+
+    expected = to_hex hmac_sha256 secret, "#{timestamp}.#{body}"
+
+    -- Stripe includes a v1 signature for every active secret while one is
+    -- being rolled, any of them may be ours
+    matched = false
+    for signature in *signatures
+      if constant_time_equals signature, expected
+        matched = true
+
+    unless matched
+      return nil, "mismatch"
+
+    timestamp = tonumber timestamp
+    unless timestamp and math.abs(os.time! - timestamp) <= tolerance
+      return nil, "stale"
+
+    true
+
   api_url: "https://api.stripe.com/v1/"
 
   resource = (name, resource_opts={}) ->
