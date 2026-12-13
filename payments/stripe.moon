@@ -76,9 +76,15 @@ class Stripe extends require "payments.base_client"
       else
         error "don't know how to calculate stripe fee for medium #{medium}"
 
-  -- TODO: use csrf
-  connect_url: =>
-    "https://connect.stripe.com/oauth/authorize?response_type=code&scope=read_write&client_id=#{@client_id}"
+  -- opts.state is returned unchanged on the redirect back, the caller must
+  -- verify it matches to prevent linking an attacker's account via CSRF
+  connect_url: (opts) =>
+    "https://connect.stripe.com/oauth/authorize?" .. encode_query_string {
+      response_type: "code"
+      scope: "read_write"
+      client_id: @client_id
+      state: opts and opts.state
+    }
 
   -- converts auth code into access token
   -- Returns:

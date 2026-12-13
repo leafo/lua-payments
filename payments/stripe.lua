@@ -36,8 +36,13 @@ do
         return error("don't know how to calculate stripe fee for medium " .. tostring(medium))
       end
     end,
-    connect_url = function(self)
-      return "https://connect.stripe.com/oauth/authorize?response_type=code&scope=read_write&client_id=" .. tostring(self.client_id)
+    connect_url = function(self, opts)
+      return "https://connect.stripe.com/oauth/authorize?" .. encode_query_string({
+        response_type = "code",
+        scope = "read_write",
+        client_id = self.client_id,
+        state = opts and opts.state
+      })
     end,
     oauth_token = function(self, code)
       local out = { }

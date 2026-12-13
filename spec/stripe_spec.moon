@@ -377,6 +377,29 @@ describe "stripe", ->
           country: "ARCTIC"
         }
 
+    describe "connect_url", ->
+      it "builds url without state", ->
+        assert_shape stripe\connect_url!, url_shape {
+          scheme: "https"
+          host: "connect.stripe.com"
+          path: "/oauth/authorize"
+          query: query_string_shape {
+            response_type: "code"
+            scope: "read_write"
+            client_id: "client_id"
+          }
+        }
+
+      it "builds url with state", ->
+        assert_shape stripe\connect_url(state: "a b&c"), url_shape {
+          query: query_string_shape {
+            response_type: "code"
+            scope: "read_write"
+            client_id: "client_id"
+            state: "a b&c"
+          }
+        }
+
     describe "deauthorize", ->
       it "deauthorizes connected account", ->
         api_response = '{"stripe_user_id": "acct_one"}'
