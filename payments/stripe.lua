@@ -7,6 +7,14 @@ do
 end
 local encode_base64
 encode_base64 = require("lapis.util.encoding").encode_base64
+local request_headers
+request_headers = function(request_opts)
+  if request_opts and request_opts.idempotency_key then
+    return {
+      ["Idempotency-Key"] = request_opts.idempotency_key
+    }
+  end
+end
 local Stripe
 do
   local _class_0
@@ -247,41 +255,41 @@ do
     get_token = function(self, token_id)
       return self:_request("GET", "tokens/" .. tostring(token_id))
     end,
-    refund_charge = function(self, charge_id, opts)
+    refund_charge = function(self, charge_id, refund_params, request_opts)
       local params = {
         charge = charge_id
       }
-      if opts then
-        for k, v in pairs(opts) do
+      if refund_params then
+        for k, v in pairs(refund_params) do
           params[k] = v
         end
       end
-      return self:_request("POST", "refunds", params)
+      return self:_request("POST", "refunds", params, nil, request_headers(request_opts))
     end,
-    refund_payment_intent = function(self, payment_intent_id, opts)
+    refund_payment_intent = function(self, payment_intent_id, refund_params, request_opts)
       local params = {
         payment_intent = payment_intent_id
       }
-      if opts then
-        for k, v in pairs(opts) do
+      if refund_params then
+        for k, v in pairs(refund_params) do
           params[k] = v
         end
       end
-      return self:_request("POST", "refunds", params)
+      return self:_request("POST", "refunds", params, nil, request_headers(request_opts))
     end,
     mark_fraud = function(self, charge_id)
       return self:_request("POST", "charges/" .. tostring(charge_id), {
         ["fraud_details[user_report]"] = "fraudulent"
       })
     end,
-    transfer = function(self, destination, currency, amount)
+    transfer = function(self, destination, currency, amount, request_opts)
       assert("USD" == currency, "usd only for now")
       assert(tonumber(amount), "invalid amount")
       return self:_request("POST", "transfers", {
         destination = destination,
         currency = currency,
         amount = amount
-      })
+      }, nil, request_headers(request_opts))
     end,
     fill_test_balance = function(self, amount)
       if amount == nil then

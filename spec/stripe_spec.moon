@@ -503,6 +503,59 @@ describe "stripe", ->
           amount: 1000
         }
 
+      api_request {
+        name: "refund_charge with idempotency key"
+        method: "POST"
+        path: "/refunds"
+        body: {
+          charge: "ch_cool"
+        }
+        headers: {
+          "Idempotency-Key": "refund-1"
+        }
+      }, ->
+        stripe\refund_charge "ch_cool", nil, idempotency_key: "refund-1"
+
+      api_request {
+        name: "refund_payment_intent with idempotency key"
+        method: "POST"
+        path: "/refunds"
+        body: {
+          payment_intent: "pi_cool"
+        }
+        headers: {
+          "Idempotency-Key": "refund-2"
+        }
+      }, ->
+        stripe\refund_payment_intent "pi_cool", nil, idempotency_key: "refund-2"
+
+    describe "transfers", ->
+      api_request {
+        method: "POST"
+        path: "/transfers"
+        body: {
+          destination: "acct_one"
+          currency: "USD"
+          amount: "1000"
+        }
+      }, ->
+        stripe\transfer "acct_one", "USD", 1000
+
+      api_request {
+        name: "transfer with idempotency key"
+        method: "POST"
+        path: "/transfers"
+        body: {
+          destination: "acct_one"
+          currency: "USD"
+          amount: "1000"
+        }
+        headers: {
+          "Idempotency-Key": "payout-1"
+        }
+      }, ->
+        stripe\transfer "acct_one", "USD", 1000, idempotency_key: "payout-1"
+
     describe "payment_intents", ->
       api_request {
         path: "/payment_intents?limit=20"

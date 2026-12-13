@@ -140,6 +140,16 @@ client:delete_customer(customer.id)
 
 ```
 
+`transfer`, `refund_charge` and `refund_payment_intent` take an optional
+request options table as their last argument. Set `idempotency_key` in it to
+make a retry safe: Stripe returns the original result for a repeated key
+instead of moving money twice.
+
+```lua
+client:transfer("acct_123", "USD", 1000, { idempotency_key = "payout-payment-55" })
+client:refund_charge("ch_123", { amount = 250 }, { idempotency_key = "refund-99" })
+```
+
 Link a Stripe Connect account with OAuth. Generate a random `state` for each
 link attempt and store it in the user's session. When Stripe redirects back,
 reject the request unless the `state` parameter matches the stored value.

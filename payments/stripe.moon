@@ -6,6 +6,10 @@ import encode_query_string, parse_query_string from require "lapis.util"
 
 import encode_base64 from require "lapis.util.encoding"
 
+request_headers = (request_opts) ->
+  if request_opts and request_opts.idempotency_key
+    { "Idempotency-Key": request_opts.idempotency_key }
+
 class Stripe extends require "payments.base_client"
   api_url: "https://api.stripe.com/v1/"
 
@@ -318,30 +322,30 @@ class Stripe extends require "payments.base_client"
   get_token: (token_id) =>
     @_request "GET", "tokens/#{token_id}"
 
-  refund_charge: (charge_id, opts) =>
+  refund_charge: (charge_id, refund_params, request_opts) =>
     params = { charge: charge_id }
 
-    if opts
-      for k, v in pairs opts
+    if refund_params
+      for k, v in pairs refund_params
         params[k] = v
 
-    @_request "POST", "refunds", params
+    @_request "POST", "refunds", params, nil, request_headers request_opts
 
-  refund_payment_intent: (payment_intent_id, opts) =>
+  refund_payment_intent: (payment_intent_id, refund_params, request_opts) =>
     params = { payment_intent: payment_intent_id }
 
-    if opts
-      for k, v in pairs opts
+    if refund_params
+      for k, v in pairs refund_params
         params[k] = v
 
-    @_request "POST", "refunds", params
+    @_request "POST", "refunds", params, nil, request_headers request_opts
 
   mark_fraud: (charge_id) =>
     @_request "POST", "charges/#{charge_id}", {
       "fraud_details[user_report]": "fraudulent"
     }
 
-  transfer: (destination, currency, amount) =>
+  transfer: (destination, currency, amount, request_opts) =>
     assert "USD" == currency, "usd only for now"
     assert tonumber(amount), "invalid amount"
 
@@ -349,7 +353,7 @@ class Stripe extends require "payments.base_client"
       :destination
       :currency
       :amount
-    }
+    }, nil, request_headers request_opts
 
   -- this is just for development to fill the test account
   fill_test_balance: (amount=50000) =>
