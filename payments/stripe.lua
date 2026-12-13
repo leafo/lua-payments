@@ -1,5 +1,5 @@
 local ltn12 = require("ltn12")
-local json = require("cjson")
+local json = require("cjson.safe")
 local encode_query_string, parse_query_string
 do
   local _obj_0 = require("lapis.util")
@@ -53,7 +53,7 @@ do
         grant_type = "authorization_code"
       })
       local connect_url = "https://connect.stripe.com/oauth/token"
-      local _, status = assert(self:http().request({
+      local success, status = self:http().request({
         url = connect_url,
         method = "POST",
         sink = ltn12.sink.table(out),
@@ -64,12 +64,15 @@ do
         },
         source = ltn12.source.string(body),
         protocol = self.http_provider == "ssl.https" and "sslv23" or nil
-      }))
+      })
+      if not (success) then
+        return nil, "http request failed: " .. tostring(status)
+      end
       out = table.concat(out)
       if not (status == 200) then
         return nil, "got status " .. tostring(status) .. ": " .. tostring(out)
       end
-      return json.decode(out)
+      return self:_decode_response(out, status)
     end,
     deauthorize = function(self, stripe_user_id)
       local out = { }
@@ -79,7 +82,7 @@ do
         stripe_user_id = assert(stripe_user_id, "missing stripe_user_id")
       })
       local connect_url = "https://connect.stripe.com/oauth/deauthorize"
-      local _, status = assert(self:http().request({
+      local success, status = self:http().request({
         url = connect_url,
         method = "POST",
         sink = ltn12.sink.table(out),
@@ -91,8 +94,14 @@ do
         },
         source = ltn12.source.string(body),
         protocol = self.http_provider == "ssl.https" and "sslv23" or nil
-      }))
-      local res = json.decode(table.concat(out))
+      })
+      if not (success) then
+        return nil, "http request failed: " .. tostring(status)
+      end
+      local res, err = self:_decode_response(table.concat(out), status)
+      if not (res) then
+        return nil, err
+      end
       if res.error then
         return nil, res.error_description or res.error, res, status
       end
@@ -104,8 +113,12 @@ do
       end
       local out = { }
       if params then
-        for k, v in pairs(params) do
-          params[k] = tostring(v)
+        do
+          local _tbl_0 = { }
+          for k, v in pairs(params) do
+            _tbl_0[k] = tostring(v)
+          end
+          params = _tbl_0
         end
       end
       local body
@@ -130,7 +143,7 @@ do
       if method == "GET" and params then
         url = url .. "?" .. tostring(encode_query_string(params))
       end
-      local _, status = self:http().request({
+      local success, status = self:http().request({
         url = url,
         method = method,
         headers = headers,
@@ -138,7 +151,21 @@ do
         source = body and ltn12.source.string(body) or nil,
         protocol = self.http_provider == "ssl.https" and "sslv23" or nil
       })
-      return self:_format_response(json.decode(table.concat(out)), status)
+      if not (success) then
+        return nil, "http request failed: " .. tostring(status)
+      end
+      local res, err = self:_decode_response(table.concat(out), status)
+      if not (res) then
+        return nil, err
+      end
+      return self:_format_response(res, status)
+    end,
+    _decode_response = function(self, body, status)
+      local res = json.decode(body)
+      if not (type(res) == "table") then
+        return nil, "invalid response (status " .. tostring(status) .. "): " .. tostring(body:sub(1, 200))
+      end
+      return res
     end,
     _format_response = function(self, res, status)
       if res.error then

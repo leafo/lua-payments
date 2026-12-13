@@ -1,6 +1,6 @@
 
 ltn12 = require "ltn12"
-json = require "cjson"
+json = require "cjson.safe"
 
 import encode_query_string, parse_query_string from require "lapis.util"
 
@@ -110,7 +110,7 @@ class Stripe extends require "payments.base_client"
 
     connect_url = "https://connect.stripe.com/oauth/token"
 
-    _, status = assert @http!.request {
+    success, status = @http!.request {
       url: connect_url
       method: "POST"
       sink: ltn12.sink.table out
@@ -124,12 +124,15 @@ class Stripe extends require "payments.base_client"
       protocol: @http_provider == "ssl.https" and "sslv23" or nil
     }
 
+    unless success
+      return nil, "http request failed: #{status}"
+
     out = table.concat out
 
     unless status == 200
       return nil, "got status #{status}: #{out}"
 
-    json.decode out
+    @_decode_response out, status
 
   -- revokes the platform's access to a connected account
   deauthorize: (stripe_user_id) =>
@@ -144,7 +147,7 @@ class Stripe extends require "payments.base_client"
 
     connect_url = "https://connect.stripe.com/oauth/deauthorize"
 
-    _, status = assert @http!.request {
+    success, status = @http!.request {
       url: connect_url
       method: "POST"
       sink: ltn12.sink.table out
@@ -159,7 +162,11 @@ class Stripe extends require "payments.base_client"
       protocol: @http_provider == "ssl.https" and "sslv23" or nil
     }
 
-    res = json.decode table.concat out
+    unless success
+      return nil, "http request failed: #{status}"
+
+    res, err = @_decode_response table.concat(out), status
+    return nil, err unless res
 
     -- oauth endpoints return error as a string code, not an object
     if res.error
@@ -170,9 +177,8 @@ class Stripe extends require "payments.base_client"
   _request: (method, path, params, access_token=@client_secret, more_headers) =>
     out = {}
 
-    if params
-      for k,v in pairs params
-        params[k] = tostring v
+    params = if params
+      {k, tostring v for k,v in pairs params}
 
     body = if method != "GET"
       params and encode_query_string params
@@ -196,7 +202,7 @@ class Stripe extends require "payments.base_client"
     if method == "GET" and params
       url ..= "?#{encode_query_string params}"
 
-    _, status = @http!.request {
+    success, status = @http!.request {
       :url
       :method
       :headers
@@ -206,7 +212,20 @@ class Stripe extends require "payments.base_client"
       protocol: @http_provider == "ssl.https" and "sslv23" or nil
     }
 
-    @_format_response json.decode(table.concat out), status
+    unless success
+      return nil, "http request failed: #{status}"
+
+    res, err = @_decode_response table.concat(out), status
+    return nil, err unless res
+
+    @_format_response res, status
+
+  _decode_response: (body, status) =>
+    res = json.decode body
+    unless type(res) == "table"
+      return nil, "invalid response (status #{status}): #{body\sub 1, 200}"
+
+    res
 
   _format_response: (res, status) =>
     if res.error

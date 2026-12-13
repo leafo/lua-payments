@@ -437,6 +437,36 @@ describe "stripe", ->
         assert.nil res
         assert.same "This application is not connected to stripe account acct_one", err
 
+    describe "responses", ->
+      it "returns error on transport failure", ->
+        stripe.http = -> { request: -> nil, "connection refused" }
+
+        for fn in *{
+          -> stripe\get_charge "ch_one"
+          -> stripe\oauth_token "ac_one"
+          -> stripe\deauthorize "acct_one"
+        }
+          res, err = fn!
+          assert.nil res
+          assert.same "http request failed: connection refused", err
+
+      it "returns error on non-json response", ->
+        api_response = "<html>Bad Gateway</html>"
+
+        for fn in *{
+          -> stripe\get_charge "ch_one"
+          -> stripe\oauth_token "ac_one"
+          -> stripe\deauthorize "acct_one"
+        }
+          res, err = fn!
+          assert.nil res
+          assert.same "invalid response (status 200): <html>Bad Gateway</html>", err
+
+      it "doesn't mutate params", ->
+        params = { amount: 500 }
+        stripe\create_charge params
+        assert.same { amount: 500 }, params
+
     describe "refunds", ->
       api_request {
         method: "POST"
