@@ -393,6 +393,17 @@ do
     get_confirmation_token = function(self, confirmation_token_id, opts, ...)
       return self:_request("GET", "confirmation_tokens/" .. tostring(confirmation_token_id), opts, ...)
     end,
+    search_charges = function(self, query, opts, ...)
+      local params = {
+        query = assert(query, "missing query")
+      }
+      if opts then
+        for k, v in pairs(opts) do
+          params[k] = v
+        end
+      end
+      return self:_request("GET", "charges/search", params, ...)
+    end,
     search = function(self, ...)
       return self:_request("GET", "search", ...)
     end

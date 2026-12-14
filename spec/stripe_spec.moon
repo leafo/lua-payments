@@ -814,6 +814,41 @@ describe "stripe", ->
       }, ->
         stripe\detach_payment_method "pm_cool"
 
+    describe "search_charges", ->
+      it "searches charges", ->
+        assert.same {
+          {hello: "world"}
+          200
+        }, { stripe\search_charges "email:'leafo@itch.zone'" }
+
+        assert_shape http_requests[1], types.partial {
+          method: "GET"
+          url: url_shape {
+            host: "api.stripe.com"
+            path: "/v1/charges/search"
+            query: query_string_shape {
+              query: "email:'leafo@itch.zone'"
+            }
+          }
+        }
+
+      it "searches charges with page", ->
+        stripe\search_charges "status:'failed'", {
+          limit: 10
+          page: "page_abc"
+        }
+
+        assert_shape http_requests[1], types.partial {
+          url: url_shape {
+            path: "/v1/charges/search"
+            query: query_string_shape {
+              query: "status:'failed'"
+              limit: "10"
+              page: "page_abc"
+            }
+          }
+        }
+
     describe "confirmation_tokens", ->
       api_request {
         path: "/confirmation_tokens/ctoken_123"

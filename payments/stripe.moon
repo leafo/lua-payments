@@ -492,6 +492,17 @@ class Stripe extends require "payments.base_client"
   get_confirmation_token: (confirmation_token_id, opts, ...) =>
     @_request "GET", "confirmation_tokens/#{confirmation_token_id}", opts, ...
 
+  -- https://docs.stripe.com/search, the query uses Stripe's search query
+  -- language. Fetch the next page by passing the result's next_page as page
+  search_charges: (query, opts, ...) =>
+    params = { query: assert query, "missing query" }
+
+    if opts
+      for k, v in pairs opts
+        params[k] = v
+
+    @_request "GET", "charges/search", params, ...
+
   -- this appears to be an undocumented api: https://stripe.com/docs/search-beta/api-details
   search: (...) =>
     @_request "GET", "search", ...
