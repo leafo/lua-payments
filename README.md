@@ -142,8 +142,7 @@ client:delete_customer(customer.id)
 
 `transfer`, `refund_charge` and `refund_payment_intent` take an optional
 request options table as their last argument. Set `idempotency_key` in it to
-make a retry safe: Stripe returns the original result for a repeated key
-instead of moving money twice.
+make retries safe.
 
 ```lua
 client:transfer("acct_123", "USD", 1000, { idempotency_key = "payout-payment-55" })
@@ -151,20 +150,16 @@ client:refund_charge("ch_123", { amount = 250 }, { idempotency_key = "refund-99"
 ```
 
 Verify the `Stripe-Signature` header of a webhook request against the raw
-request body. Returns `true`, or `nil` and one of `"missing"`, `"malformed"`,
-`"mismatch"` or `"stale"`. An optional fourth argument sets how many seconds
-old the signature may be, 300 by default.
+request body. An optional fourth argument sets the maximum signature age in
+seconds, 300 by default.
 
 ```lua
 local ok, err = Stripe:verify_webhook_signature(body,
   headers["stripe-signature"], "whsec_123")
 ```
 
-Link a Stripe Connect account with OAuth. Generate a random `state` for each
-link attempt and store it in the user's session. When Stripe redirects back,
-reject the request unless the `state` parameter matches the stored value.
-Without this check, anyone can link their own Stripe account to a logged in
-user by sending them a redirect URL.
+Link a Stripe Connect account with OAuth. Pass a `state` tied to the user's
+session, and reject the redirect back unless it matches.
 
 ```lua
 -- send the user here
@@ -174,7 +169,7 @@ local url = client:connect_url({ state = state })
 local token, err = client:oauth_token(params.code)
 -- token.stripe_user_id is the connected account id
 
--- revoke the platform's access when the account is unlinked
+-- when the account is unlinked
 local res, err = client:deauthorize(token.stripe_user_id)
 ```
 

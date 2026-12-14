@@ -22,9 +22,7 @@ constant_time_equals = (a, b) ->
   diff == 0
 
 class Stripe extends require "payments.base_client"
-  -- Verifies the Stripe-Signature header of a webhook request. body must be
-  -- the raw request body. Returns true, or nil and one of: missing, malformed,
-  -- mismatch, stale
+  -- body must be the raw request body
   @verify_webhook_signature: (body, signature_header, secret, tolerance=300) =>
     assert secret, "missing webhook secret"
 
@@ -47,8 +45,7 @@ class Stripe extends require "payments.base_client"
 
     expected = to_hex hmac_sha256 secret, "#{timestamp}.#{body}"
 
-    -- Stripe includes a v1 signature for every active secret while one is
-    -- being rolled, any of them may be ours
+    -- there is one v1 signature per active secret while a secret is rolled
     matched = false
     for signature in *signatures
       if constant_time_equals signature, expected
@@ -132,8 +129,7 @@ class Stripe extends require "payments.base_client"
       else
         error "don't know how to calculate stripe fee for medium #{medium}"
 
-  -- opts.state is returned unchanged on the redirect back, the caller must
-  -- verify it matches to prevent linking an attacker's account via CSRF
+  -- caller must check that state matches on the redirect back
   connect_url: (opts) =>
     "https://connect.stripe.com/oauth/authorize?" .. encode_query_string {
       response_type: "code"
@@ -190,7 +186,6 @@ class Stripe extends require "payments.base_client"
 
     @_decode_response out, status
 
-  -- revokes the platform's access to a connected account
   deauthorize: (stripe_user_id) =>
     out = {}
 
@@ -492,8 +487,7 @@ class Stripe extends require "payments.base_client"
   get_confirmation_token: (confirmation_token_id, opts, ...) =>
     @_request "GET", "confirmation_tokens/#{confirmation_token_id}", opts, ...
 
-  -- https://docs.stripe.com/search, the query uses Stripe's search query
-  -- language. Fetch the next page by passing the result's next_page as page
+  -- https://docs.stripe.com/search, pass the result's next_page as page
   search_charges: (query, opts, ...) =>
     params = { query: assert query, "missing query" }
 
