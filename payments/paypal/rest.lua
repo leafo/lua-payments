@@ -9,6 +9,50 @@ local encode_query_string
 encode_query_string = require("lapis.util").encode_query_string
 local concat
 concat = table.concat
+local encode_multipart
+encode_multipart = function(parts)
+  for _index_0 = 1, #parts do
+    local part = parts[_index_0]
+    assert(type(part.content) == "string", "multipart part content must be a string")
+    assert(type(part.name) == "string" and not part.name:find('[\r\n"\\]'), "invalid multipart name")
+    if part.filename then
+      assert(type(part.filename) == "string" and not part.filename:find('[\r\n"\\]'), "invalid multipart filename")
+    end
+    if part.content_type then
+      assert(type(part.content_type) == "string" and not part.content_type:find("[\r\n]"), "invalid multipart content type")
+    end
+  end
+  local boundary = nil
+  while true do
+    boundary = "------payments" .. tostring(os.time()) .. tostring(math.random(100000000, 999999999))
+    local collides = false
+    for _index_0 = 1, #parts do
+      local part = parts[_index_0]
+      if part.content:find(boundary, 1, true) then
+        collides = true
+        break
+      end
+    end
+    if not (collides) then
+      break
+    end
+  end
+  local buffer = { }
+  for _index_0 = 1, #parts do
+    local part = parts[_index_0]
+    local disposition = "form-data; name=\"" .. tostring(part.name) .. "\""
+    if part.filename then
+      disposition = disposition .. "; filename=\"" .. tostring(part.filename) .. "\""
+    end
+    table.insert(buffer, "--" .. tostring(boundary) .. "\r\n")
+    table.insert(buffer, "Content-Disposition: " .. tostring(disposition) .. "\r\n")
+    table.insert(buffer, "Content-Type: " .. tostring(part.content_type or "application/octet-stream") .. "\r\n\r\n")
+    table.insert(buffer, part.content)
+    table.insert(buffer, "\r\n")
+  end
+  table.insert(buffer, "--" .. tostring(boundary) .. "--\r\n")
+  return concat(buffer), "multipart/form-data; boundary=" .. tostring(boundary)
+end
 local PayPalRest
 do
   local _class_0
@@ -167,9 +211,11 @@ do
         authorization = "Bearer " .. tostring(self.access_token)
       end
       local out = { }
-      local body
-      if params then
-        body = json.encode(params)
+      local body, content_type
+      if opts.multipart then
+        body, content_type = encode_multipart(opts.multipart)
+      elseif params then
+        body, content_type = json.encode(params), "application/json"
       end
       local url = tostring(self:url_with_version(opts.api_version)) .. tostring(path)
       if url_params then
@@ -181,7 +227,7 @@ do
         ["Host"] = host,
         ["Content-length"] = body and tostring(#body) or nil,
         ["Authorization"] = authorization,
-        ["Content-Type"] = body and "application/json",
+        ["Content-Type"] = content_type,
         ["Accept"] = "application/json",
         ["Accept-Language"] = "en_US"
       }, opts.headers)
@@ -337,25 +383,61 @@ do
     dispute_accept_claim = function(self, dispute_id, opts)
       assert(dispute_id, "missing dispute id")
       return self:_request({
-        method = "GET",
+        method = "POST",
+        api_version = "v1",
         path = "customer/disputes/" .. tostring(dispute_id) .. "/accept-claim",
-        params = opts
+        params = opts or { }
       })
     end,
     dispute_escalate = function(self, dispute_id, opts)
       assert(dispute_id, "missing dispute id")
       return self:_request({
-        method = "GET",
+        method = "POST",
+        api_version = "v1",
         path = "customer/disputes/" .. tostring(dispute_id) .. "/escalate",
-        params = opts
+        params = opts or { }
       })
     end,
     dispute_send_message = function(self, dispute_id, opts)
       assert(dispute_id, "missing dispute id")
       return self:_request({
-        method = "GET",
+        method = "POST",
+        api_version = "v1",
         path = "customer/disputes/" .. tostring(dispute_id) .. "/send-message",
-        params = opts
+        params = opts or { }
+      })
+    end,
+    dispute_provide_evidence = function(self, dispute_id, evidences, opts)
+      assert(dispute_id, "missing dispute id")
+      assert(type(evidences) == "table" and next(evidences), "missing evidences")
+      local parts = {
+        {
+          name = "input",
+          filename = "input.json",
+          content_type = "application/json",
+          content = json.encode({
+            evidences = evidences
+          })
+        }
+      }
+      if opts and opts.files then
+        local _list_0 = opts.files
+        for _index_0 = 1, #_list_0 do
+          local file = _list_0[_index_0]
+          table.insert(parts, {
+            name = file.name or "evidence-file",
+            filename = assert(file.filename, "file missing filename"),
+            content_type = file.content_type,
+            content = assert(file.content, "file missing content")
+          })
+        end
+      end
+      return self:_request({
+        method = "POST",
+        api_version = "v1",
+        path = "customer/disputes/" .. tostring(dispute_id) .. "/provide-evidence",
+        multipart = parts,
+        headers = opts and opts.headers
       })
     end,
     create_checkout_order = function(self, params, opts)

@@ -8,6 +8,42 @@ import encode_query_string from require "lapis.util"
 
 import concat from table
 
+-- parts: array of {name:, content:, filename:, content_type:}
+encode_multipart = (parts) ->
+  for part in *parts
+    assert type(part.content) == "string", "multipart part content must be a string"
+    assert type(part.name) == "string" and not part.name\find('[\r\n"\\]'), "invalid multipart name"
+    if part.filename
+      assert type(part.filename) == "string" and not part.filename\find('[\r\n"\\]'), "invalid multipart filename"
+    if part.content_type
+      assert type(part.content_type) == "string" and not part.content_type\find("[\r\n]"), "invalid multipart content type"
+
+  boundary = nil
+  while true
+    boundary = "------payments#{os.time!}#{math.random 100000000, 999999999}"
+    collides = false
+    for part in *parts
+      if part.content\find boundary, 1, true
+        collides = true
+        break
+
+    break unless collides
+
+  buffer = {}
+  for part in *parts
+    disposition = "form-data; name=\"#{part.name}\""
+    if part.filename
+      disposition ..= "; filename=\"#{part.filename}\""
+
+    table.insert buffer, "--#{boundary}\r\n"
+    table.insert buffer, "Content-Disposition: #{disposition}\r\n"
+    table.insert buffer, "Content-Type: #{part.content_type or "application/octet-stream"}\r\n\r\n"
+    table.insert buffer, part.content
+    table.insert buffer, "\r\n"
+
+  table.insert buffer, "--#{boundary}--\r\n"
+  concat(buffer), "multipart/form-data; boundary=#{boundary}"
+
 -- Paypal REST API:
 -- https://developer.paypal.com/docs/api/
 class PayPalRest extends require "payments.base_client"
@@ -184,7 +220,10 @@ class PayPalRest extends require "payments.base_client"
 
     out = {}
 
-    body = if params then json.encode params
+    body, content_type = if opts.multipart
+      encode_multipart opts.multipart
+    elseif params
+      json.encode(params), "application/json"
 
     url = "#{@url_with_version opts.api_version}#{path}"
 
@@ -198,7 +237,7 @@ class PayPalRest extends require "payments.base_client"
       "Host": host
       "Content-length": body and tostring(#body) or nil
       "Authorization": authorization
-      "Content-Type": body and "application/json"
+      "Content-Type": content_type
       "Accept": "application/json"
       "Accept-Language": "en_US"
     }, opts.headers
@@ -368,26 +407,63 @@ class PayPalRest extends require "payments.base_client"
   dispute_accept_claim: (dispute_id, opts) =>
     assert dispute_id, "missing dispute id"
     @_request {
-      method: "GET"
+      method: "POST"
+      api_version: "v1"
       path: "customer/disputes/#{dispute_id}/accept-claim"
-      params: opts
+      params: opts or {}
     }
 
   dispute_escalate: (dispute_id, opts) =>
     assert dispute_id, "missing dispute id"
     @_request {
-      method: "GET"
+      method: "POST"
+      api_version: "v1"
       path: "customer/disputes/#{dispute_id}/escalate"
-      params: opts
+      params: opts or {}
     }
 
   -- https://developer.paypal.com/api/customer-disputes/v1/#disputes-actions_send-message
   dispute_send_message: (dispute_id, opts) =>
     assert dispute_id, "missing dispute id"
     @_request {
-      method: "GET"
+      method: "POST"
+      api_version: "v1"
       path: "customer/disputes/#{dispute_id}/send-message"
-      params: opts
+      params: opts or {}
+    }
+
+  -- https://developer.paypal.com/api/customer-disputes/v1/#disputes-actions_provide-evidence
+  -- evidences: array of evidence objects, eg. {evidence_type: "PROOF_OF_FULFILLMENT", notes: "..."}
+  -- opts.files: array of {filename:, content:, content_type:}
+  -- opts.headers: extra request headers, eg. PayPal-Auth-Assertion
+  dispute_provide_evidence: (dispute_id, evidences, opts) =>
+    assert dispute_id, "missing dispute id"
+    assert type(evidences) == "table" and next(evidences), "missing evidences"
+
+    parts = {
+      {
+        name: "input"
+        filename: "input.json"
+        content_type: "application/json"
+        content: json.encode { :evidences }
+      }
+    }
+
+    if opts and opts.files
+      for file in *opts.files
+        table.insert parts, {
+          name: file.name or "evidence-file"
+          filename: assert file.filename, "file missing filename"
+          content_type: file.content_type
+          content: assert file.content, "file missing content"
+        }
+
+    @_request {
+      method: "POST"
+      api_version: "v1"
+      path: "customer/disputes/#{dispute_id}/provide-evidence"
+      multipart: parts
+      headers: opts and opts.headers
     }
 
   create_checkout_order: (params, opts) =>

@@ -200,6 +200,140 @@ describe "paypal", ->
             }
           }
 
+        it "dispute_accept_claim", ->
+          paypal.api_version = "v2"
+          paypal\dispute_accept_claim "PP-D-1", note: "accepted"
+
+          assert.same 1, #http_requests
+          assert_api_requrest http_requests[1], {
+            method: "POST"
+            url: "https://api.paypal.com/v1/customer/disputes/PP-D-1/accept-claim"
+            body: { note: "accepted" }
+          }
+
+        it "dispute_escalate", ->
+          paypal.api_version = "v2"
+          paypal\dispute_escalate "PP-D-1", note: "please review"
+
+          assert.same 1, #http_requests
+          assert_api_requrest http_requests[1], {
+            method: "POST"
+            url: "https://api.paypal.com/v1/customer/disputes/PP-D-1/escalate"
+            body: { note: "please review" }
+          }
+
+        it "dispute_send_message", ->
+          paypal.api_version = "v2"
+          paypal\dispute_send_message "PP-D-1", message: "hello"
+
+          assert.same 1, #http_requests
+          assert_api_requrest http_requests[1], {
+            method: "POST"
+            url: "https://api.paypal.com/v1/customer/disputes/PP-D-1/send-message"
+            body: { message: "hello" }
+          }
+
+        read_multipart = (req) ->
+          ltn12 = require "ltn12"
+          boundary = req.headers["Content-Type"]\match "^multipart/form%-data; boundary=(.+)$"
+          assert.truthy boundary
+
+          buffer = {}
+          sink = ltn12.sink.table buffer
+          assert ltn12.pump.all req.source, sink
+          body = table.concat buffer
+          assert.same tostring(#body), req.headers["Content-length"]
+
+          delim = "--#{boundary}"
+          assert.same "#{delim}--\r\n", body\sub -(#delim + 4)
+
+          chunks = {}
+          pos = 1
+          while true
+            s, e = body\find delim, pos, true
+            break unless s
+            table.insert chunks, body\sub(pos, s - 1) if s > 1
+            pos = e + 1
+
+          parts = {}
+          for chunk in *chunks
+            headers, content = chunk\match "^\r\n(.-)\r\n\r\n(.*)\r\n$"
+            table.insert parts, {
+              name: headers\match 'name="([^"]+)"'
+              filename: headers\match 'filename="([^"]+)"'
+              content_type: headers\match "Content%-Type: ([^\r]+)"
+              :content
+            }
+
+          parts
+
+        import from_json from require "lapis.util"
+
+        it "dispute_provide_evidence without attachments", ->
+          evidences = { { evidence_type: "OTHER", notes: "downloaded" } }
+          paypal\dispute_provide_evidence "PP-D-1", evidences
+
+          assert.same 1, #http_requests
+          parts = read_multipart http_requests[1]
+          assert.same 1, #parts
+          assert.same "input", parts[1].name
+          assert.same "application/json", parts[1].content_type
+          assert.same { :evidences }, from_json parts[1].content
+
+        it "dispute_provide_evidence with multiple attachments and custom headers", ->
+          paypal.api_version = "v2"
+          binary = string.rep "\0\255\r\n", 2048
+          evidences = { { evidence_type: "PROOF_OF_FULFILLMENT", notes: "downloaded" } }
+          paypal\dispute_provide_evidence "PP-D-1", evidences, {
+            files: {
+              { filename: "log.txt", content: "download log", content_type: "text/plain" }
+              { filename: "data.bin", content: binary }
+            }
+            headers: { "PayPal-Auth-Assertion": "test-assertion" }
+          }
+
+          assert.same 1, #http_requests
+          req = http_requests[1]
+          assert.same "POST", req.method
+          assert.same "https://api.paypal.com/v1/customer/disputes/PP-D-1/provide-evidence", req.url
+          assert.same "test-assertion", req.headers["PayPal-Auth-Assertion"]
+
+          parts = read_multipart req
+          assert.same 3, #parts
+          assert.same "input", parts[1].name
+          assert.same "application/json", parts[1].content_type
+          assert.same { :evidences }, from_json parts[1].content
+
+          assert.same {
+            name: "evidence-file"
+            filename: "log.txt"
+            content_type: "text/plain"
+            content: "download log"
+          }, parts[2]
+          assert.same {
+            name: "evidence-file"
+            filename: "data.bin"
+            content_type: "application/octet-stream"
+            content: binary
+          }, parts[3]
+
+        it "rejects invalid multipart headers and non-string content", ->
+          check_invalid = (field, value, message) ->
+            file = { filename: "log.txt", content: "log" }
+            file[field] = value
+            upload = ->
+              paypal\dispute_provide_evidence "PP-D-1", {{ evidence_type: "OTHER" }}, files: {file}
+            assert.has_error upload, message
+
+          check_invalid "name", "bad\nname", "invalid multipart name"
+          check_invalid "name", 'bad"name', "invalid multipart name"
+          check_invalid "filename", "bad\rname", "invalid multipart filename"
+          check_invalid "filename", 'bad"name', "invalid multipart filename"
+          check_invalid "filename", "bad\\name", "invalid multipart filename"
+          check_invalid "content_type", "text/plain\r\nX-Test: 1", "invalid multipart content type"
+          check_invalid "content", 123, "multipart part content must be a string"
+          assert.same 0, #http_requests
+
         it "create_checkout_order with different api version", ->
           paypal.api_version = "v2"
           paypal\create_checkout_order {
